@@ -1,6 +1,6 @@
 {
   "name": "@dsh-plugin/dsh-config-api",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Standalone declarative configuration module (schema, atomic host store, HTTP/SSE bridge, React form UI) for DeepSeek Harness 0.3.0+ plugins.",
   "type": "module",
   "license": "MIT",

@@ -2,10 +2,12 @@ import * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
+  ConfigError,
   defineConfig,
   type ConfigView,
 } from '../src/index.js';
 import {
+  createConfigModelSource,
   MarkdownView,
   mountPluginConfig,
 } from '../src/client.js';
@@ -173,5 +175,65 @@ describe('dsh-config-api client UI & lazy mount', () => {
     render(<MarkdownView text={'[ok](https://example.com) [xss](javascript:alert(1))'} />);
     expect(screen.getByRole('link', { name: 'ok' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'xss' })).toBeNull();
+  });
+
+  it('createConfigModelSource reads DSH 0.3 remote.models.catalog() and propagates errors', async () => {
+    const sampleCatalog = {
+      groups: [
+        {
+          id: 'openai',
+          name: 'OpenAI',
+          models: [
+            {
+              id: 'gpt-5',
+              name: 'GPT-5',
+              reasoning: {
+                efforts: [{ id: 'high', name: 'High' }],
+                defaultEffort: 'high',
+              },
+            },
+          ],
+        },
+      ],
+      failures: [],
+    };
+    const catalogMock = vi.fn(async () => ({ ok: true as const, value: sampleCatalog }));
+    const ctx: any = {
+      inject(names: string[], cb: (scope: any) => void) {
+        if (names.includes('remote.models')) {
+          cb({
+            get(name: string) {
+              return name === 'remote.models' ? { catalog: catalogMock } : undefined;
+            },
+            effect() {},
+          });
+        }
+      },
+      effect() {},
+    };
+
+    const loadModels = createConfigModelSource(ctx);
+    const result = await loadModels(new AbortController().signal);
+    expect(catalogMock).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(sampleCatalog);
+
+    const errCtx: any = {
+      get(name: string) {
+        if (name === 'remote') {
+          return {
+            models: {
+              catalog: async () => ({
+                ok: false as const,
+                error: { code: 'unavailable', message: 'Backend down' },
+              }),
+            },
+          };
+        }
+        return undefined;
+      },
+    };
+    const loadErr = createConfigModelSource(errCtx);
+    await expect(loadErr(new AbortController().signal)).rejects.toThrow(ConfigError);
+    await expect(loadErr(new AbortController().signal)).rejects.toThrow('Backend down');
   });
 });
